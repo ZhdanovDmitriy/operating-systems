@@ -1,3 +1,4 @@
+#include "chat_log.h"
 #include "conn.h"
 #include "protocol.h"
 
@@ -8,6 +9,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <unistd.h>
@@ -27,34 +29,72 @@ bool hostProcess(int pid) {
     return name.rfind("host_", 0) == 0;
 }
 
-void printHelp() {
-    std::cout << "Команды: /g текст - общее, /p текст - лично, /q - выход" << std::endl;
-    std::cout << "Без команды строка отправляется в общий чат" << std::endl;
-}
+class Console {
+public:
+    explicit Console(int hostPid) : hostPid_(hostPid) {
+    }
 
-void readLoop(Conn* conn, std::atomic<bool>* running) {
+    void render() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        status_.clear();
+        renderLocked();
+    }
+
+    void add(const Message& message) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        status_.clear();
+        history_.add(message.timestamp, static_cast<int>(message.senderId), message.sequence,
+                     formatMessage(message));
+        renderLocked();
+    }
+
+    void setStatus(const std::string& status) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        status_ = status;
+        renderLocked();
+    }
+
+private:
+    void renderLocked() {
+        std::cout << "\033[2J\033[H";
+        std::cout << "подключено к хосту " << hostPid_ << '\n';
+        std::cout << "Команды: /g текст - общее, /p текст - лично, /q - выход\n";
+        std::cout << "Без команды строка отправляется в общий чат\n";
+        if (!status_.empty()) {
+            std::cout << status_ << '\n';
+        }
+        for (const std::string& line : history_.lines()) {
+            std::cout << line << '\n';
+        }
+        std::cout << "> " << std::flush;
+    }
+
+    ChatLog history_;
+    std::mutex mutex_;
+    std::string status_;
+    int hostPid_;
+};
+
+void readLoop(Conn* conn, std::atomic<bool>* running, Console* console) {
     while (running->load()) {
         Message message {};
         if (!conn->read(&message, sizeof message)) {
             if (!running->load()) {
                 return;
             }
-            std::cout << "[система] связь с хостом потеряна: " << conn->error() << std::endl;
-            std::cout.flush();
+            console->setStatus("[система] связь с хостом потеряна: " + conn->error());
             _exit(1);
         }
         if (!validMessage(message)) {
-            std::cout << "[система] некорректное сообщение от хоста" << std::endl;
-            std::cout.flush();
+            console->setStatus("[система] некорректное сообщение от хоста");
             _exit(1);
         }
         if (message.type == MessageType::Leave) {
-            std::cout << "[система] хост завершил сеанс" << std::endl;
-            std::cout.flush();
+            console->setStatus("[система] хост завершил сеанс");
             _exit(0);
         }
         if (message.type == MessageType::General || message.type == MessageType::Private) {
-            std::cout << formatMessage(message) << std::endl;
+            console->add(message);
         }
     }
 }
@@ -105,16 +145,14 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    std::cout << "подключено к хосту " << hostPid << std::endl;
-    printHelp();
-
+    Console console(hostPid);
+    console.render();
     std::atomic<bool> running(true);
-    std::thread reader(readLoop, &conn, &running);
+    std::thread reader(readLoop, &conn, &running, &console);
 
     bool leaveSent = false;
     std::string line;
     while (true) {
-        std::cout << "> " << std::flush;
         if (!std::getline(std::cin, line)) {
             break;
         }
@@ -122,6 +160,7 @@ int main(int argc, char* argv[]) {
             line.pop_back();
         }
         if (line.empty()) {
+            console.render();
             continue;
         }
         if (line == "/q") {
@@ -132,7 +171,7 @@ int main(int argc, char* argv[]) {
             break;
         }
         if (line == "/h") {
-            printHelp();
+            console.render();
             continue;
         }
 
@@ -144,11 +183,12 @@ int main(int argc, char* argv[]) {
             type = MessageType::Private;
             text = line.substr(3);
         } else if (line[0] == '/') {
-            std::cout << "неизвестная команда" << std::endl;
+            console.setStatus("неизвестная команда");
             continue;
         }
 
         if (text.empty()) {
+            console.render();
             continue;
         }
 
@@ -156,7 +196,7 @@ int main(int argc, char* argv[]) {
         Message message = makeMessage(type, static_cast<int>(getpid()), kClientId, recipient,
                                       ++sequence, text);
         if (!conn.write(&message, sizeof message)) {
-            std::cerr << "не удалось отправить сообщение: " << conn.error() << std::endl;
+            console.setStatus("[система] не удалось отправить сообщение: " + conn.error());
             running = false;
             conn.stop();
             if (reader.joinable()) {
@@ -165,8 +205,7 @@ int main(int argc, char* argv[]) {
             return 1;
         }
 
-        std::cout << (type == MessageType::Private ? "[лично] вы: " : "[общее] вы: ") << text
-                  << std::endl;
+        console.add(message);
     }
 
     if (!leaveSent) {

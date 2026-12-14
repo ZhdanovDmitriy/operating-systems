@@ -53,6 +53,13 @@ host_code() {
     echo "${name#host_}"
 }
 
+last_screen() {
+    local content marker
+    marker=$'\033[2J\033[H'
+    content=$(cat "$1")
+    printf '%s' "${content##*"$marker"}"
+}
+
 cleanup_paths() {
     local code=$1
     local pid=$2

@@ -87,6 +87,17 @@ foreach(CONN_SOURCE ${CONN_SOURCES})
         set_tests_properties(integration_${CONN_CODE} PROPERTIES
             RUN_SERIAL TRUE
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+        add_executable(test_client_order_${CONN_CODE}
+            tests/unit/test_client_order.cpp
+            ${CONN_SOURCE}
+        )
+        target_compile_definitions(test_client_order_${CONN_CODE} PRIVATE
+            CONN_CODE="${CONN_CODE}")
+        target_link_libraries(test_client_order_${CONN_CODE} PRIVATE chat_common)
+        add_test(NAME client_order_${CONN_CODE}
+            COMMAND test_client_order_${CONN_CODE} $<TARGET_FILE:client_${CONN_CODE}>)
+        set_tests_properties(client_order_${CONN_CODE} PROPERTIES RUN_SERIAL TRUE)
     endif()
 endforeach()
 
@@ -111,6 +122,20 @@ if(CHAT_BUILD_TESTS)
     )
     target_link_libraries(test_chat_server_mq PRIVATE chat_common ${QT_CORE})
     add_test(NAME unit_chat_server_mq COMMAND test_chat_server_mq)
+
+    add_executable(test_main_window_mq
+        tests/unit/test_main_window.cpp
+        main_window.cpp
+        main_window.h
+        chat_server.cpp
+        chat_server.h
+        conn_mq.cpp
+    )
+    target_link_libraries(test_main_window_mq PRIVATE chat_common ${QT_WIDGETS})
+    add_test(NAME unit_main_window_mq COMMAND test_main_window_mq)
+    set_tests_properties(unit_main_window_mq PROPERTIES
+        RUN_SERIAL TRUE
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     if(TARGET host_mq AND TARGET client_mq AND TARGET host_fifo AND TARGET client_fifo)
         add_test(NAME integration_timeout

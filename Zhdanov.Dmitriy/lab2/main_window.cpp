@@ -96,7 +96,6 @@ void MainWindow::addMessage(const QString& line, qint64 timestamp, int senderId,
                             unsigned int sequence) {
     log_.add(timestamp, senderId, sequence, line.toStdString());
     renderChat();
-    std::cout << line.toStdString() << std::endl;
 }
 
 void MainWindow::renderChat() {

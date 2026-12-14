@@ -7,13 +7,13 @@
 namespace {
 
 std::int64_t currentTime() {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(
+    return std::chrono::duration_cast<std::chrono::microseconds>(
                std::chrono::system_clock::now().time_since_epoch())
         .count();
 }
 
-std::string formatTime(std::int64_t milliseconds) {
-    std::time_t seconds = static_cast<std::time_t>(milliseconds / 1000);
+std::string formatTime(std::int64_t microseconds) {
+    std::time_t seconds = static_cast<std::time_t>(microseconds / 1000000);
     std::tm broken {};
     localtime_r(&seconds, &broken);
     char buffer[16];

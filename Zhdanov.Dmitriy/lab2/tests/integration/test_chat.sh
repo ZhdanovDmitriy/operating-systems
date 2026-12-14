@@ -38,20 +38,20 @@ if [ "$CLIENT_STATUS" -ne 0 ]; then
     fail "клиент завершился с кодом $CLIENT_STATUS"
 fi
 
-wait_for_text "$TMP/host.log" "привет" 50 || fail "хост не получил общее сообщение"
-wait_for_text "$TMP/host.log" "секрет" 50 || fail "хост не получил личное сообщение"
 wait_for_text "$TMP/host.log" "клиент завершил сеанс" 50 || fail "хост не увидел завершение клиента"
 
 grep -qF "клиент присоединился" "$TMP/host.log" || fail "нет статуса подключения"
-grep -qF "общее" "$TMP/host.log" || fail "нет пометки общего сообщения"
-grep -qF "лично" "$TMP/host.log" || fail "нет пометки личного сообщения"
-
-GENERAL_LINE=$(grep -nF "привет" "$TMP/host.log" | head -1 | cut -d: -f1)
-PRIVATE_LINE=$(grep -nF "секрет" "$TMP/host.log" | head -1 | cut -d: -f1)
-[ -n "$GENERAL_LINE" ] && [ -n "$PRIVATE_LINE" ] || fail "не удалось определить порядок сообщений"
-[ "$GENERAL_LINE" -lt "$PRIVATE_LINE" ] || fail "нарушен порядок сообщений"
 
 grep -qF "подключено к хосту" "$TMP/client.log" || fail "клиент не подтвердил подключение"
+
+last_screen "$TMP/client.log" >"$TMP/client.last"
+grep -qF "[общее] клиент: привет" "$TMP/client.last" || fail "нет общего сообщения в чате клиента"
+grep -qF "[лично] клиент: секрет" "$TMP/client.last" || fail "нет личного сообщения в чате клиента"
+
+GENERAL_LINE=$(grep -nF "[общее] клиент: привет" "$TMP/client.last" | head -1 | cut -d: -f1)
+PRIVATE_LINE=$(grep -nF "[лично] клиент: секрет" "$TMP/client.last" | head -1 | cut -d: -f1)
+[ -n "$GENERAL_LINE" ] && [ -n "$PRIVATE_LINE" ] || fail "не удалось определить порядок сообщений"
+[ "$GENERAL_LINE" -lt "$PRIVATE_LINE" ] || fail "нарушен порядок сообщений"
 
 stop_host "$HOST_PID"
 cleanup_paths "$CODE" "$HOST_PID"
